@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena (flat) - before juice</title>
+<style>
+  html, body { margin: 0; background: #111; color: #eee; font: 14px system-ui, sans-serif; }
+  canvas { display: block; margin: 20px auto; background: #1a1a1a; max-width: 100%; }
+  p { text-align: center; color: #aaa; }
+</style>
+</head>
+<body>
+<canvas id="c" width="900" height="600"></canvas>
+<p>WASD or arrows to move. Mouse to aim, hold click to shoot. Add <code>?auto=1</code> for a bot.</p>
+<script>
+// A deliberately flat top-down arena shooter. Correct rules, no feedback.
+const c = document.getElementById('c'), ctx = c.getContext('2d')
+const W = c.width, H = c.height
+const auto = new URLSearchParams(location.search).get('auto') === '1'
+const keys = {}
+addEventListener('keydown', e => (keys[e.key.toLowerCase()] = true))
+addEventListener('keyup', e => (keys[e.key.toLowerCase()] = false))
+let mouse = { x: W / 2, y: 0, down: false }
+c.addEventListener('mousemove', e => { const r = c.getBoundingClientRect(); mouse.x = (e.clientX - r.left) * W / r.width; mouse.y = (e.clientY - r.top) * H / r.height })
+c.addEventListener('mousedown', () => (mouse.down = true))
+addEventListener('mouseup', () => (mouse.down = false))
+
+const player = { x: W / 2, y: H / 2, r: 14, hp: 5, cool: 0 }
+let bullets = [], enemies = [], score = 0, spawnT = 0, wave = 1, over = false
+
+function spawn() {
+  const side = Math.floor(Math.random() * 4)
+  const x = side === 0 ? -20 : side === 1 ? W + 20 : Math.random() * W
+  const y = side === 2 ? -20 : side === 3 ? H + 20 : Math.random() * H
+  const big = Math.random() < 0.2
+  enemies.push({ x, y, r: big ? 22 : 13, hp: big ? 4 : 1, speed: big ? 55 : 95, value: big ? 50 : 10 })
+}
+
+function update(dt) {
+  if (over) return
+  let mx = 0, my = 0
+  if (auto) {
+    const near = enemies.reduce((a, e) => (!a || Math.hypot(e.x - player.x, e.y - player.y) < Math.hypot(a.x - player.x, a.y - player.y) ? e : a), null)
+    if (near) {
+      mouse.x = near.x; mouse.y = near.y; mouse.down = true
+      const d = Math.hypot(near.x - player.x, near.y - player.y)
+      if (d < 160) { mx = -(near.x - player.x) / d; my = -(near.y - player.y) / d }
+    }
+    mx += (W / 2 - player.x) / W; my += (H / 2 - player.y) / H
+  } else {
+    mx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0)
+    my = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0)
+  }
+  const len = Math.hypot(mx, my) || 1
+  player.x = Math.max(player.r, Math.min(W - player.r, player.x + (mx / len) * 240 * dt * Math.min(1, Math.hypot(mx, my))))
+  player.y = Math.max(player.r, Math.min(H - player.r, player.y + (my / len) * 240 * dt * Math.min(1, Math.hypot(mx, my))))
+
+  player.cool -= dt
+  if (mouse.down && player.cool <= 0) {
+    player.cool = 0.12
+    const a = Math.atan2(mouse.y - player.y, mouse.x - player.x)
+    bullets.push({ x: player.x, y: player.y, vx: Math.cos(a) * 700, vy: Math.sin(a) * 700, life: 1 })
+  }
+  for (const b of bullets) { b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt }
+  bullets = bullets.filter(b => b.life > 0 && b.x > -10 && b.x < W + 10 && b.y > -10 && b.y < H + 10)
+
+  spawnT -= dt
+  if (spawnT <= 0) { spawn(); spawnT = Math.max(0.25, 1.1 - wave * 0.08) }
+  if (score > wave * 300) wave++
+
+  for (const e of enemies) {
+    const d = Math.hypot(player.x - e.x, player.y - e.y) || 1
+    e.x += ((player.x - e.x) / d) * e.speed * dt
+    e.y += ((player.y - e.y) / d) * e.speed * dt
+    for (const b of bullets) {
+      if (b.life > 0 && Math.hypot(b.x - e.x, b.y - e.y) < e.r + 3) {
+        b.life = 0
+        e.hp--
+        if (e.hp <= 0) score += e.value
+      }
+    }
+    if (e.hp > 0 && d < e.r + player.r) {
+      e.hp = 0
+      player.hp--
+      if (player.hp <= 0) over = true
+    }
+  }
+  enemies = enemies.filter(e => e.hp > 0)
+}
+
+function draw() {
+  ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = '#ddd'
+  for (const b of bullets) ctx.fillRect(b.x - 2, b.y - 2, 4, 4)
+  ctx.fillStyle = '#c44'
+  for (const e of enemies) { ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill() }
+  ctx.fillStyle = '#4af'
+  ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2); ctx.fill()
+  ctx.fillStyle = '#eee'; ctx.font = '16px monospace'
+  ctx.fillText(`SCORE ${score}   HP ${player.hp}   WAVE ${wave}`, 16, 26)
+  if (over) { ctx.font = '40px monospace'; ctx.textAlign = 'center'; ctx.fillText('GAME OVER - click to restart', W / 2, H / 2); ctx.textAlign = 'left' }
+}
+
+c.addEventListener('click', () => { if (over) { player.hp = 5; player.x = W / 2; player.y = H / 2; enemies = []; bullets = []; score = 0; wave = 1; over = false } })
+let last = performance.now()
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now
+  update(dt); draw()
+  if (auto && over) { player.hp = 5; enemies = []; score = 0; wave = 1; over = false }
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "juice",
+  "owner": { "name": "ch3aly-jpg" },
+  "plugins": [
+    {
+      "name": "juice",
+      "source": "./",
+      "description": "Game feel for coding agents: screen shake, hitstop, particles, squash and stretch, easing, synth sound."
+    }
+  ]
+}

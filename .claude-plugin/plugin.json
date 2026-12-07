@@ -1,0 +1,9 @@
+{
+  "name": "juice",
+  "version": "1.0.0",
+  "description": "Game feel for coding agents: screen shake, hitstop, particles, squash and stretch, easing, synth sound. Skill plus a zero-dependency library.",
+  "author": { "name": "ch3aly-jpg" },
+  "homepage": "https://github.com/ch3aly-jpg/juice",
+  "license": "MIT",
+  "keywords": ["gamedev", "game-feel", "juice"]
+}

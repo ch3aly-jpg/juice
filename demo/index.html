@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>juice - game feel for coding agents</title>
+<meta name="description" content="Toggle each piece of game feel on and off in a tiny brick breaker: screen shake, hitstop, particles, squash and stretch, sound. Built with juice.js.">
+<style>
+  :root { --bg:#0e0b16; --panel:#17121f; --line:#2a2236; --ink:#f4eefc; --dim:#b9adc9; --hot:#ff5d73; --gold:#ffc15e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 22px 16px 40px; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { margin: 0; font-size: 34px; letter-spacing: -0.02em; }
+  h1 span { color: var(--hot); }
+  header p { margin: 0; color: var(--dim); font-size: 16px; }
+  header a { color: var(--gold); margin-left: auto; font-weight: 600; text-decoration: none; }
+  .stage { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; touch-action: none; cursor: none; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  button { font: inherit; font-weight: 600; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; cursor: pointer; transition: transform .08s, background .15s, border-color .15s; }
+  button:active { transform: scale(0.95); }
+  button[aria-pressed="true"] { background: #2a1830; border-color: var(--hot); }
+  button[aria-pressed="false"] { color: var(--dim); }
+  button[aria-pressed="false"]::before { content: ""; }
+  #master { font-size: 17px; padding: 10px 20px; background: var(--hot); border-color: var(--hot); color: #1a0d12; }
+  #master[aria-pressed="false"] { background: #3a3340; border-color: #3a3340; color: var(--ink); }
+  #master kbd { background: rgba(0,0,0,.14); border-color: rgba(0,0,0,.3); color: inherit; }
+  .hint { color: var(--dim); font-size: 14px; margin-top: 12px; }
+  kbd { font: 600 12px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+  body.bare header, body.bare .bar, body.bare .hint { display: none; }
+  body.bare main { max-width: none; padding: 0; }
+  body.bare .stage { border: 0; border-radius: 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><span>juice</span>.js</h1>
+    <p>Same game, same rules. Turn each layer of game feel on and off.</p>
+    <a href="https://github.com/ch3aly-jpg/juice">GitHub</a>
+  </header>
+  <div class="stage"><canvas id="game" width="900" height="600" aria-label="Brick breaker demo"></canvas></div>
+  <div class="bar">
+    <button id="master" aria-pressed="true">Juice: ON <kbd>J</kbd></button>
+    <span id="toggles" style="display:contents"></span>
+  </div>
+  <p class="hint">Move the mouse or drag to steer. Click to launch. The paddle plays itself until you touch it. Sound starts after your first click.</p>
+</main>
+<script type="module">
+import { createJuice, ease, spring, damp, clamp } from '../src/juice.js'
+
+const params = new URLSearchParams(location.search)
+if (params.get('ui') === '0') document.body.classList.add('bare')
+const W = 900, H = 600
+const canvas = document.getElementById('game')
+const ctx = canvas.getContext('2d')
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  canvas.width = W * dpr; canvas.height = H * dpr
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+}
+resize(); addEventListener('resize', resize)
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+const j = createJuice({ intensity: reduceMotion ? 0.35 : 1 })
+
+// ---------------------------------------------------------------- toggles
+const FX = [
+  ['color', 'Colour & light'],
+  ['tween', 'Easing'],
+  ['stretch', 'Squash & stretch'],
+  ['trail', 'Trail'],
+  ['flash', 'Hit flash'],
+  ['particles', 'Particles'],
+  ['shake', 'Screen shake'],
+  ['hitstop', 'Hitstop'],
+  ['kick', 'Camera kick'],
+  ['text', 'Score pop'],
+  ['slowmo', 'Slow-mo finish'],
+  ['sfx', 'Sound'],
+]
+const fx = Object.fromEntries(FX.map(([k]) => [k, params.get('juice') !== '0']))
+const btns = {}
+const holder = document.getElementById('toggles')
+for (const [k, label] of FX) {
+  const b = document.createElement('button')
+  b.textContent = label
+  b.onclick = () => { fx[k] = !fx[k]; sync() }
+  holder.appendChild(b); btns[k] = b
+}
+const master = document.getElementById('master')
+const allOn = () => FX.every(([k]) => fx[k])
+function setAll(v) { for (const [k] of FX) fx[k] = v; sync() }
+master.onclick = () => setAll(!allOn())
+addEventListener('keydown', e => { if (e.key === 'j' || e.key === 'J') setAll(!allOn()) })
+function sync() {
+  for (const [k] of FX) btns[k].setAttribute('aria-pressed', fx[k])
+  for (const k of ['shake', 'hitstop', 'particles', 'kick', 'slowmo', 'text', 'flash', 'sfx']) j.enabled[k] = fx[k]
+  const on = allOn(), some = FX.some(([k]) => fx[k])
+  master.setAttribute('aria-pressed', some)
+  master.firstChild.textContent = on ? 'Juice: ON ' : some ? 'Juice: SOME ' : 'Juice: OFF '
+}
+sync()
+window.__juice = { fx, setAll, sync, j, get bricks() { return bricks }, get ball() { return ball }, get auto() { return auto }, restart() { score = 0; combo = 0; debris.length = 0; j.reset(); buildLevel(); resetBall() } } // handy for recording and tests
+
+// ---------------------------------------------------------------- palette
+const ROWS = ['#ff5d73', '#ff7a5c', '#ff9f4a', '#ffc15e', '#7bd88f', '#4cc9f0']
+const shade = (hex, f) => {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = s => clamp(Math.round(((n >> s) & 255) * f), 0, 255)
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`
+}
+
+// ---------------------------------------------------------------- state
+const paddle = { x: W / 2, y: H - 46, w: 128, h: 16, sq: spring(0, { stiffness: 520, damping: 11 }) }
+const ball = { x: W / 2, y: 0, vx: 0, vy: 0, r: 9, speed: 560 * (Number(params.get('speed')) || 1), stuck: true, stuckT: 0, sq: spring(0, { stiffness: 420, damping: 13 }), trail: [] }
+let bricks = [], debris = [], score = 0, shown = 0, combo = 0, bgPulse = 0, redFlash = 0
+const scorePop = spring(1, { stiffness: 600, damping: 14 })
+let auto = params.get('auto') !== '0', aimOffset = 0, levelClearAt = -1
+
+function buildLevel() {
+  bricks = []
+  const cols = 10, rows = ROWS.length, gap = 8, bw = (W - 80 - gap * (cols - 1)) / cols, bh = 24
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const b = { id: `b${r}-${c}`, x: 40 + c * (bw + gap), y: 70 + r * (bh + gap), w: bw, h: bh, row: r, hp: r === 0 ? 2 : 1, color: ROWS[r], sc: spring(1, { stiffness: 380, damping: 9 }), dy: 0, alpha: 1 }
+    if (fx.tween) {
+      b.dy = -(H * 0.6 + r * 40); b.alpha = 0
+      j.tween(b, { dy: 0, alpha: 1 }, 0.7, ease.outBack, { delay: c * 0.035 + (rows - r) * 0.05, real: true })
+    }
+    bricks.push(b)
+  }
+}
+function resetBall() {
+  ball.stuck = true; ball.stuckT = 0; ball.trail.length = 0
+  ball.x = paddle.x; ball.y = paddle.y - paddle.h / 2 - ball.r - 1
+}
+function launch() {
+  if (!ball.stuck) return
+  ball.stuck = false
+  const a = (Math.random() * 2 - 1) * 0.5
+  ball.vx = Math.sin(a) * ball.speed; ball.vy = -Math.cos(a) * ball.speed
+  j.sfx.jump()
+}
+buildLevel(); resetBall()
+
+// ---------------------------------------------------------------- input
+let pointerX = null
+function toLocal(e) { const r = canvas.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * W }
+canvas.addEventListener('pointermove', e => { pointerX = toLocal(e); auto = false })
+canvas.addEventListener('pointerdown', e => { j.sfx.unlock(); pointerX = toLocal(e); auto = false; launch() })
+addEventListener('pointerdown', () => j.sfx.unlock(), { once: true })
+
+// ---------------------------------------------------------------- events
+function hitBrick(b, nx, ny) {
+  b.hp--
+  combo++
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2
+  const pitch = 1 + Math.min(combo, 12) * 0.06
+  j.sfx.hit(pitch)
+  j.flash(b.id, 90)
+  bgPulse = 1
+  if (b.hp > 0) {
+    if (fx.stretch) b.sc.value = 0.82
+    j.shake(0.18).hitstop(35)
+    j.burst(cx, cy, { count: 8, color: ['#fff', b.color], speed: [60, 200], size: [1.5, 3] })
+    return
+  }
+  const pts = 10 * combo
+  score += pts
+  if (fx.text) scorePop.value = 1.35
+  j.text(cx, cy, `+${pts}`, { color: combo > 4 ? '#ffc15e' : '#fff', size: 18 + Math.min(combo, 10) * 2 })
+  j.shake(0.28).hitstop(55).kick(ball.vx, ball.vy, 7)
+  j.burst(cx, cy, { count: 22, color: [b.color, shade(b.color, 1.3), '#fff'], speed: [80, 360], size: [2, 5], angle: Math.atan2(ball.vy, ball.vx), spread: Math.PI * 0.75 })
+  j.burst(cx, cy, { count: 10, color: '#fff', speed: [200, 500], size: [1, 2], life: [0.15, 0.35], glow: true, shape: 'circle', gravity: 0 })
+  const i = bricks.indexOf(b); bricks.splice(i, 1)
+  if (fx.tween) debris.push({ ...b, vx: ball.vx * 0.25 + (Math.random() - 0.5) * 160, vy: -220 - Math.random() * 160, rot: 0, vr: (Math.random() - 0.5) * 10 })
+  if (bricks.length === 0) {
+    j.slowmo(1100, 0.15).shake(0.75)
+    j.sfx.explode()
+    for (let k = 0; k < 4; k++) j.burst(cx, cy, { count: 40, color: ROWS, speed: [100, 700], size: [2, 6], life: [0.6, 1.4] })
+    levelClearAt = j.realTime
+  }
+}
+function hitPaddle() {
+  combo = 0
+  const rel = clamp((ball.x - paddle.x) / (paddle.w / 2), -1, 1)
+  const a = rel * 1.05
+  ball.vx = Math.sin(a) * ball.speed; ball.vy = -Math.abs(Math.cos(a) * ball.speed)
+  ball.y = paddle.y - paddle.h / 2 - ball.r - 0.5
+  if (fx.stretch) { paddle.sq.value = 0.32; ball.sq.value = -0.45 }
+  j.sfx.blip(0.8)
+  j.shake(0.08)
+  j.burst(ball.x, paddle.y - paddle.h / 2, { count: 10, color: ['#fff', '#ffc15e'], speed: [60, 240], angle: -Math.PI / 2, spread: 1.1, size: [1.5, 3] })
+  aimOffset = (Math.random() * 2 - 1) * 0.75
+}
+function hitWall(x, y, ang) {
+  if (fx.stretch) ball.sq.value = -0.35
+  j.sfx.tone({ type: 'triangle', from: 520, to: 400, dur: 0.05, vol: 0.18 })
+  j.burst(x, y, { count: 5, color: '#c9b8ff', speed: [40, 140], angle: ang, spread: 0.9, size: [1, 2.5], life: [0.2, 0.4] })
+  j.shake(0.04)
+}
+function loseBall() {
+  combo = 0
+  j.shake(0.85).hitstop(140).kick(0, 1, 16)
+  j.sfx.hurt()
+  if (fx.flash) redFlash = 1
+  j.burst(ball.x, H - 4, { count: 40, color: ['#ff5d73', '#fff', '#ff9f4a'], speed: [120, 520], angle: -Math.PI / 2, spread: 1.2 })
+  resetBall()
+}
+
+// ---------------------------------------------------------------- update
+function predictLandingX() {
+  if (ball.vy <= 0) return ball.x
+  const t = (paddle.y - ball.r - ball.y) / ball.vy
+  let x = ball.x + ball.vx * t
+  const lo = ball.r, hi = W - ball.r, span = hi - lo
+  let m = (x - lo) % (2 * span); if (m < 0) m += 2 * span
+  return lo + (m > span ? 2 * span - m : m)
+}
+function update(dt, rawDt) {
+  // paddle
+  let target = paddle.x
+  if (auto) {
+    const landing = predictLandingX()
+    target = landing - aimOffset * paddle.w * 0.45
+  } else if (pointerX != null) target = pointerX
+  target = clamp(target, paddle.w / 2, W - paddle.w / 2)
+  paddle.x = damp(paddle.x, target, auto ? 14 : 28, dt)
+  paddle.sq.step(rawDt); ball.sq.step(rawDt); scorePop.step(rawDt)
+  for (const b of bricks) b.sc.step(rawDt)
+
+  if (ball.stuck) {
+    ball.x = paddle.x; ball.y = paddle.y - paddle.h / 2 - ball.r - 1
+    ball.stuckT += dt
+    if (auto && ball.stuckT > 0.7 && levelClearAt < 0) launch()
+  } else {
+    const steps = Math.ceil((ball.speed * dt) / 4) || 1
+    const h = dt / steps
+    for (let s = 0; s < steps && !ball.stuck; s++) {
+      ball.x += ball.vx * h; ball.y += ball.vy * h
+      if (ball.x < ball.r) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); hitWall(0, ball.y, 0) }
+      if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); hitWall(W, ball.y, Math.PI) }
+      if (ball.y < ball.r) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); hitWall(ball.x, 0, Math.PI / 2) }
+      if (ball.vy > 0 && ball.y + ball.r >= paddle.y - paddle.h / 2 && ball.y < paddle.y + paddle.h / 2 && Math.abs(ball.x - paddle.x) < paddle.w / 2 + ball.r) hitPaddle()
+      if (ball.y > H + ball.r * 2) { loseBall(); break }
+      for (const b of bricks) {
+        const nx = clamp(ball.x, b.x, b.x + b.w), ny = clamp(ball.y, b.y, b.y + b.h)
+        const dx = ball.x - nx, dy = ball.y - ny
+        if (dx * dx + dy * dy <= ball.r * ball.r) {
+          const ox = Math.min(ball.x + ball.r - b.x, b.x + b.w - (ball.x - ball.r))
+          const oy = Math.min(ball.y + ball.r - b.y, b.y + b.h - (ball.y - ball.r))
+          if (ox < oy) ball.vx = ball.x < b.x + b.w / 2 ? -Math.abs(ball.vx) : Math.abs(ball.vx)
+          else ball.vy = ball.y < b.y + b.h / 2 ? -Math.abs(ball.vy) : Math.abs(ball.vy)
+          hitBrick(b)
+          break
+        }
+      }
+    }
+    ball.trail.push({ x: ball.x, y: ball.y })
+    if (ball.trail.length > 16) ball.trail.shift()
+  }
+  if (levelClearAt >= 0 && j.realTime - levelClearAt > 1.6) { levelClearAt = -1; buildLevel(); resetBall() }
+
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i]
+    d.vy += 1400 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.vr * dt
+    d.alpha = Math.max(0, d.alpha - dt * 1.2)
+    if (d.y > H + 60 || d.alpha <= 0) debris.splice(i, 1)
+  }
+  bgPulse = Math.max(0, bgPulse - rawDt * 4)
+  redFlash = Math.max(0, redFlash - rawDt * 3)
+  shown = fx.text ? damp(shown, score, 12, rawDt) : score
+}
+
+// ---------------------------------------------------------------- draw
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h) }
+function drawBrick(b, x, y, alpha, scale, rot = 0) {
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.translate(x + b.w / 2, y + b.h / 2); ctx.rotate(rot)
+  const sx = fx.stretch ? scale : 1, sy = fx.stretch ? 2 - scale : 1
+  ctx.scale(sx, sy)
+  const w = b.w, h = b.h
+  if (!fx.color) { ctx.fillStyle = '#9a9a9a'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore(); return }
+  if (j.flashing(b.id)) { ctx.fillStyle = '#fff'; rr(-w / 2, -h / 2, w, h, 6); ctx.fill(); ctx.restore(); return }
+  ctx.fillStyle = shade(b.color, 0.55); rr(-w / 2, -h / 2 + 4, w, h, 6); ctx.fill()
+  ctx.fillStyle = b.color; rr(-w / 2, -h / 2, w, h - 2, 6); ctx.fill()
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'; rr(-w / 2 + 4, -h / 2 + 3, w - 8, 5, 3); ctx.fill()
+  if (b.hp > 1) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2; rr(-w / 2 + 3, -h / 2 + 3, w - 6, h - 8, 4); ctx.stroke() }
+  ctx.restore()
+}
+function draw() {
+  ctx.setTransform(ctx.getTransform().a, 0, 0, ctx.getTransform().d, 0, 0)
+  // background
+  if (fx.color) {
+    const g = ctx.createLinearGradient(0, 0, 0, H)
+    g.addColorStop(0, '#1b1030'); g.addColorStop(1, '#0b0814')
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
+  } else { ctx.fillStyle = '#202020'; ctx.fillRect(0, 0, W, H) }
+
+  ctx.save()
+  j.camera(ctx, W / 2, H / 2)
+
+  if (fx.color) {
+    ctx.strokeStyle = `rgba(160,120,255,${0.06 + bgPulse * 0.12})`; ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let x = 0; x <= W; x += 30) { ctx.moveTo(x, -40); ctx.lineTo(x, H + 40) }
+    for (let y = 0; y <= H; y += 30) { ctx.moveTo(-40, y); ctx.lineTo(W + 40, y) }
+    ctx.stroke()
+  }
+
+  for (const b of bricks) drawBrick(b, b.x, b.y + b.dy, b.alpha, b.sc.value)
+  for (const d of debris) drawBrick(d, d.x, d.y, d.alpha, 1, d.rot)
+
+  // trail
+  if (fx.trail && !ball.stuck) {
+    const n = ball.trail.length
+    for (let i = 0; i < n; i++) {
+      const p = ball.trail[i], k = (i + 1) / n
+      ctx.globalAlpha = k * 0.45
+      ctx.fillStyle = fx.color ? '#ffc15e' : '#fff'
+      ctx.beginPath(); ctx.arc(p.x, p.y, ball.r * k * 0.9, 0, Math.PI * 2); ctx.fill()
+    }
+    ctx.globalAlpha = 1
+  }
+
+  // paddle
+  {
+    const sq = fx.stretch ? paddle.sq.value : 0
+    const w = paddle.w * (1 + sq * 0.5), h = paddle.h * (1 - sq)
+    const x = paddle.x - w / 2, y = paddle.y - h / 2 + (paddle.h - h) / 2
+    if (fx.color) {
+      ctx.fillStyle = '#5a3d8a'; rr(x, y + 4, w, h, 8); ctx.fill()
+      ctx.fillStyle = '#e9dcff'; rr(x, y, w, h - 2, 8); ctx.fill()
+    } else { ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h) }
+  }
+
+  // ball: stretch along velocity, squash on impact
+  {
+    ctx.save()
+    ctx.translate(ball.x, ball.y)
+    let sx = 1, sy = 1
+    if (fx.stretch && !ball.stuck) {
+      const ang = Math.atan2(ball.vy, ball.vx)
+      ctx.rotate(ang)
+      const s = clamp(0.18 + ball.sq.value, -0.5, 0.6)
+      sx = 1 + s; sy = 1 / (1 + s)
+    }
+    ctx.scale(sx, sy)
+    if (fx.color) {
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, ball.r * 3)
+      g.addColorStop(0, 'rgba(255,193,94,0.55)'); g.addColorStop(1, 'rgba(255,193,94,0)')
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, ball.r * 3, 0, Math.PI * 2); ctx.fill()
+      ctx.fillStyle = '#fff6e0'; ctx.beginPath(); ctx.arc(0, 0, ball.r, 0, Math.PI * 2); ctx.fill()
+    } else { ctx.fillStyle = '#fff'; ctx.fillRect(-ball.r, -ball.r, ball.r * 2, ball.r * 2) }
+    ctx.restore()
+  }
+
+  j.draw(ctx)
+  ctx.restore()
+
+  // HUD (outside camera so it stays readable)
+  ctx.save()
+  ctx.translate(36, 34); ctx.scale(scorePop.value, scorePop.value)
+  ctx.font = `800 26px system-ui, sans-serif`; ctx.textBaseline = 'middle'
+  ctx.fillStyle = fx.color ? '#f4eefc' : '#ddd'
+  ctx.fillText(String(Math.round(shown)).padStart(5, '0'), 0, 0)
+  ctx.restore()
+  if (combo > 1) {
+    ctx.font = '700 16px system-ui, sans-serif'; ctx.fillStyle = fx.color ? '#ffc15e' : '#ddd'
+    ctx.fillText(`combo x${combo}`, 130, 35)
+  }
+  if (params.get('label') === '1') {
+    const on = allOn()
+    ctx.font = '800 22px system-ui, sans-serif'; ctx.textAlign = 'right'
+    ctx.fillStyle = on ? '#ff5d73' : '#bbb'
+    ctx.fillText(on ? 'JUICE ON' : 'JUICE OFF', W - 30, 35)
+    ctx.textAlign = 'left'
+  }
+  if (redFlash > 0) { ctx.fillStyle = `rgba(255,60,90,${redFlash * 0.35})`; ctx.fillRect(0, 0, W, H) }
+  if (j.timeScale < 1 && j.timeScale > 0 && fx.color) {
+    const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.9)
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.45)')
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
+  }
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now()
+function frame(now) {
+  const rawDt = Math.min((now - last) / 1000, 0.05); last = now
+  const dt = j.step(rawDt)
+  update(dt, rawDt)
+  draw()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>
